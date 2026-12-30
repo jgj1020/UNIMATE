@@ -2,7 +2,8 @@ import type { Session, UserState, AiStatus, AiLecture, AiReply, Message } from '
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) { super(message); this.status=status; }
+  code?:string;
+  constructor(status: number, message: string, code?:string) { super(message); this.status=status;this.code=code; }
 }
 
 async function request<T>(path: string, method='GET', data?: unknown): Promise<T> {
@@ -12,7 +13,7 @@ async function request<T>(path: string, method='GET', data?: unknown): Promise<T
   } catch { throw new ApiError(503,'로컬 서버에 연결하지 못했어요. npm run dev로 실행했는지 확인해 주세요.'); }
   if(!String(res.headers.get('content-type')||'').includes('application/json'))throw new ApiError(503,'로컬 API 서버가 연결되지 않았어요.');
   const json=await res.json().catch(()=>null);
-  if(!res.ok)throw new ApiError(res.status,json?.message||'서버 요청에 실패했어요.');
+  if(!res.ok)throw new ApiError(res.status,json?.message||'서버 요청에 실패했어요.',json?.code);
   if(json===null&&path!=='/session')throw new ApiError(503,'로컬 API가 연결되지 않았어요.');
   return json as T;
 }

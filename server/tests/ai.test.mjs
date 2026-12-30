@@ -117,3 +117,17 @@ test('Gemini quota, auth, safety and incomplete outputs fail without paid retry'
   await assert.rejects(ai.analyze('a',lecture,true),e=>e.status===status&&!e.message.includes('secret'));assert.equal(count,1);
  }
 });
+
+test('Gemini complete fenced JSON is accepted, invalid event is not saved, partial JSON is rejected',async()=>{
+ const make=fetchImpl=>createAiServiceFromEnv({GEMINI_API_KEY:'fake'},{fetchImpl});
+ const fenced=make(async()=>Response.json({candidates:[{finishReason:'STOP',content:{parts:[{thought:true,text:'never include this'},{text:'```json\n'+JSON.stringify({answer:'상태 관리 설명',event:null})+'\n```'}]}}]}));
+ const r=await fenced.chat('a','React 상태란?',[],{},true);assert.equal(r.answer,'상태 관리 설명');assert.equal(r.event,null);
+ const malformed=make(async()=>geminiCompleted({answer:'일정 초안을 제안합니다.',event:{...emptyEvent,time:'25:00'}}));
+ const m=await malformed.chat('a','동아리 일정 등록',[],{},true);assert.equal(m.event,null);assert.match(m.warning,/저장되지 않았어요/);
+ const incomplete=make(async()=>Response.json({candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'{"answer":"미완성'}]}}]}));
+ await assert.rejects(incomplete.chat('a','질문',[],{},true),{status:502,code:'AI_TRUNCATED'});
+ const invalid=make(async()=>Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'not json'}]}}]}));
+ await assert.rejects(invalid.chat('a','질문',[],{},true),{status:502,code:'AI_INVALID_JSON'});
+ const upstream=make(async()=>new Response('private data',{status:503}));
+ await assert.rejects(upstream.chat('a','질문',[],{},true),e=>e.code==='AI_UPSTREAM'&&!e.message.includes('private data'));
+});

@@ -294,20 +294,25 @@ test('AI 오류 시 명시적인 로컬 퀴즈·답변으로 복귀',async({page
  await go(page,'AI 비서');await page.getByRole('button',{name:'오늘 수업 알려줘'}).click();await expect(page.getByText(/아래는 로컬 답변/)).toBeVisible();await expect(page.locator('.bubble.assistant').last()).toContainText('로컬 답변');
 });
 
-test('Gemini 일반 질문: 명시적 동의 전 로컬, 동의 후 현재 질문만 전송',async({page})=>{
+
+test('Gemini 일반 질문: 버튼 선택, 최초 동의, 현재 질문만 전송, 반복 사용',async({page})=>{
  await page.setViewportSize({width:390,height:844});await setup(page);let calls=0;
  await page.route('**/api/ai/status',r=>r.fulfill({json:{configured:true,provider:'Gemini',model:'gemini-test',requiresNonSensitiveConsent:true}}));
  await page.route('**/api/ai/chat',async r=>{
   calls++;expect(r.request().postDataJSON()).toEqual({question:'프로세스란?',history:[],allowNonSensitive:true});
   await r.fulfill({json:{answer:'실행 중인 프로그램입니다.',source:'ai',provider:'Gemini',event:null}});
  });
- await go(page,'AI 비서');await expect(page.getByText(/Gemini 무료 AI/)).toBeVisible();
+ await go(page,'AI 비서');await expect(page.getByRole('button',{name:'Gemini로 보내기'})).toBeVisible();
  await page.getByRole('button',{name:'오늘 수업 알려줘'}).click();await expect(page.locator('.bubble.assistant').last()).toContainText('로컬 답변');expect(calls).toBe(0);
- await page.getByLabel('AI 질문').fill('프로세스란?');await page.getByLabel(/이번 일반 질문에 Gemini 사용/).check();
- await page.getByRole('button',{name:'보내기'}).click();await expect(page.locator('.bubble.assistant').last()).toContainText('Gemini');expect(calls).toBe(1);
- await expect(page.getByLabel(/이번 일반 질문에 Gemini 사용/)).not.toBeChecked();await noOverflow(page);
+ await page.getByLabel('AI 질문').fill('프로세스란?');await page.getByRole('button',{name:'Gemini로 보내기'}).click();
+ await expect(page.getByRole('dialog').getByText('Gemini 무료 AI 사용')).toBeVisible();expect(calls).toBe(0);
+ await page.getByRole('button',{name:'취소하고 로컬 사용'}).click();expect(calls).toBe(0);await expect(page.getByLabel('AI 질문')).toHaveValue('프로세스란?');
+ await page.getByRole('button',{name:'Gemini로 보내기'}).click();await page.getByRole('button',{name:/만 18세 이상 · 비민감/}).click();
+ await expect(page.locator('.bubble.assistant').last()).toContainText('Gemini');expect(calls).toBe(1);
+ await page.getByLabel('AI 질문').fill('프로세스란?');await page.getByRole('button',{name:'Gemini로 보내기'}).click();await expect.poll(()=>calls).toBe(2);
+ await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.locator('.bubble.assistant').last()).toContainText('Gemini');await noOverflow(page);
 });
-test('Gemini 빠른 복습: 내용 확인 후만 전송, 무료 한도 오류는 로컬 복습',async({page})=>{
+test('Gemini 빠른 복습: 버튼 및 동의 선택, 무료 한도 오류는 로컬 복습',async({page})=>{
  await page.setViewportSize({width:390,height:844});await setup(page);let calls=0;
  await page.route('**/api/ai/status',r=>r.fulfill({json:{configured:true,provider:'Gemini',model:'gemini-test',requiresNonSensitiveConsent:true}}));
  const content='프로세스: 실행 중인 프로그램이다.';
@@ -315,8 +320,26 @@ test('Gemini 빠른 복습: 내용 확인 후만 전송, 무료 한도 오류는
   calls++;expect(r.request().postDataJSON()).toEqual({content,allowNonSensitive:true});
   await r.fulfill({status:429,json:{message:'Gemini 무료 요청 한도'}});
  });
- await go(page,'강의 노트');await expect(page.getByLabel(/Gemini 무료 AI 분석 사용/)).not.toBeChecked();
- await page.getByLabel('빠른 복습 강의 내용').fill(content);await page.getByLabel(/Gemini 무료 AI 분석 사용/).check();
- await page.getByRole('button',{name:'퀴즈 만들고 시작'}).click();await expect(page.getByText(/로컬 방식으로 생성했어요/)).toBeVisible();expect(calls).toBe(1);
+ await go(page,'강의 노트');await expect(page.getByRole('button',{name:'Gemini 퀴즈'})).toBeVisible();
+ await page.getByLabel('빠른 복습 강의 내용').fill(content);await page.getByRole('button',{name:'Gemini 퀴즈'}).click();expect(calls).toBe(0);
+ await page.getByRole('button',{name:/만 18세 이상 · 비민감/}).click();await expect(page.getByText(/로컬 방식으로 생성했어요/)).toBeVisible();expect(calls).toBe(1);
  await expect(page.locator('.quiz-count')).toContainText('1 / 1');await noOverflow(page);
+});
+test('노트 편집 버튼 실제 카드 생성과 짧은 제목',async({page})=>{
+ await setup(page);await go(page,'강의 노트');await page.getByRole('button',{name:'노트',exact:true}).click();
+ await page.getByLabel('강의 내용',{exact:true}).fill('배열은 같은 자료형의 데이터를 연속된 메모리 공간에 저장하는 자료구조이다.');
+ await page.getByRole('button',{name:'강의 내용으로 퀴즈 카드 만들기'}).click();
+ await expect(page.getByLabel('제목',{exact:true})).toHaveValue('배열 복습');await expect(page.locator('.card-editor')).not.toHaveCount(0);
+ await page.getByRole('button',{name:'노트 저장'}).click();await expect(page.getByText('배열 복습',{exact:true})).toBeVisible();
+});
+test('저장 충돌 409는 최신 상태만 가져오고 변경 재시도는 사용자 선택',async({page})=>{
+ await setup(page);await go(page,'강의 노트');
+ // Emulate a second tab's concurrent write through the same authenticated session.
+ await page.evaluate(async()=>{const s=await(await fetch('/api/session')).json();await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:s.revision,state:{...s.state,weeklyBudget:12345}})});});
+ await page.getByRole('button',{name:'노트',exact:true}).click();await page.getByLabel('제목',{exact:true}).fill('충돌 테스트');
+ await page.getByLabel('강의 내용',{exact:true}).fill('원주율 | 3.14');await page.getByRole('button',{name:'노트 저장'}).click();
+ await expect(page.getByRole('alert')).toContainText('최신 데이터를 불러왔어요');await expect(page.getByRole('dialog')).toBeVisible();
+ let s=await page.evaluate(async()=>await(await fetch('/api/session')).json());expect(s.state.notes).toHaveLength(0);expect(s.state.weeklyBudget).toBe(12345);
+ await page.getByRole('button',{name:'노트 저장'}).click();await expect(page.getByText('충돌 테스트',{exact:true})).toBeVisible();
+ s=await page.evaluate(async()=>await(await fetch('/api/session')).json());expect(s.state.notes).toHaveLength(1);expect(s.state.weeklyBudget).toBe(12345);
 });

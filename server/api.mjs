@@ -137,7 +137,7 @@ export function createApi(dbPath=process.env.UNIMATE_DB_PATH || resolve('data/un
       return json(res,404,{message:'요청한 API가 없습니다.'});
     }catch(error){
       if(!(error instanceof HttpError)&&!(error instanceof AiError))console.error('UNIMATE API error:',error?.message||error);
-      if(!res.headersSent)json(res,(error instanceof HttpError||error instanceof AiError)?error.status:500,{message:(error instanceof HttpError||error instanceof AiError)?error.message:'로컬 데이터 처리 중 오류가 발생했습니다.'});
+      if(!res.headersSent)json(res,(error instanceof HttpError||error instanceof AiError)?error.status:500,{message:(error instanceof HttpError||error instanceof AiError)?error.message:'로컬 데이터 처리 중 오류가 발생했습니다.',...(error instanceof AiError&&error.code?{code:error.code}:{})});
     }
   }
   return {handle,close:()=>db.close()};

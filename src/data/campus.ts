@@ -44,7 +44,7 @@ export function answerLocal(question:string,profile:CampusProfile,events:CampusE
   return `오늘은 ${pick.name} 어때요? ${pick.description} 일반 메뉴 아이디어라 실제 학교 근처 판매 여부와 가격은 확인되지 않았어요.`;
  }
  if(/복습|공부|강의|노트|퀴즈/.test(question)){
-  return notes.length?`저장한 노트 ${notes.length}개 중 ${notes.map(n=>n.title).slice(0,4).join(', ')}를 복습해 보세요. 등록된 복습 카드는 총 ${notes.reduce((n,x)=>n+x.cards.length,0)}개예요.`:'저장된 강의 노트가 없어요. 노트 화면에서 직접 입력해 주세요.';
+  return notes.length?`저장한 노트 ${notes.length}개가 있어요. 추천 복습: ${notes.slice(0,3).map(n=>'「'+(n.title.length>30?n.title.slice(0,29)+'…':n.title)+'」').join(', ')}. 복습 카드 총 ${notes.reduce((n,x)=>n+x.cards.length,0)}개예요.`:'저장된 강의 노트가 없어요. 노트 화면에서 직접 입력해 주세요.';
  }
- return '현재는 저장한 일정·식사·노트에 대해 알려주는 로컬 도우미예요. 실제 AI 모델은 아직 연결되지 않았어요.';
+ return '현재 답변은 로컬 데이터 도우미가 제공했어요. 저장한 일정·식사·노트에 대해 알려줄 수 있어요. 일반 지식 질문은 Gemini 모드를 사용해 주세요(설정된 경우).';
 }
