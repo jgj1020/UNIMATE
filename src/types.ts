@@ -6,19 +6,23 @@ export interface CampusProfile {
 }
 export interface CampusEvent {
   id: string; scope: string; day: Weekday; time: string; title: string; detail: string;
-  kind: 'class' | 'break' | 'personal' | 'assignment'; durationMinutes: number; dueDate?: string;
+  kind: 'class' | 'break' | 'personal' | 'assignment'; durationMinutes: number; dueDate?: string; date?: string;
 }
 export interface Meal {
   id: string; scope: string; name: string; price: number; category: 'rice' | 'noodles' | 'other';
   locationType: 'campus' | 'nearby'; venue: string; address: string; detail: string;
 }
 export interface Expense { id: string; scope: string; name: string; amount: number; date: string }
-export interface StudyCard { id: string; question: string; answer: string }
+export interface StudyCard { id: string; question: string; answer: string; evidence?: string }
 export interface Note {
-  id: string; scope: string; title: string; subject: string; content: string; cards: StudyCard[]; updatedAt: string;
+  id: string; scope: string; title: string; subject: string; content: string; cards: StudyCard[]; updatedAt: string; summary?: string; generationSource?: 'ai'|'local';
 }
 export interface QuizAttempt { id: string; scope: string; finishedAt: string; total: number; correct: number; points: number; bestStreak: number }
-export interface Message { id: string; role: 'assistant' | 'user'; text: string }
+export type EventProposal=Omit<CampusEvent,'id'|'scope'>;
+export interface Message { id: string; role: 'assistant' | 'user'; text: string; source?: 'ai'|'local'; event?: EventProposal; eventStatus?: 'saved'|'dismissed' }
+export interface AiStatus { configured:boolean; provider:string; model:string|null }
+export interface AiLecture { title:string; summary:string; cards:StudyCard[]; source:'ai' }
+export interface AiReply { answer:string; event:EventProposal|null; source:'ai' }
 export type MealTaste='any'|'hearty'|'spicy'|'light'|'noodles'|'budget';
 export interface UserState {
   profile: CampusProfile | null; events: CampusEvent[]; notes: Note[]; meals: Meal[];

@@ -1,13 +1,14 @@
 {
   "name": "unimate-ui",
   "private": true,
-  "version": "0.5.1",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:ai": "node --test server/tests/*.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

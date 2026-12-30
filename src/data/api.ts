@@ -1,4 +1,4 @@
-import type { Session, UserState } from '../types';
+import type { Session, UserState, AiStatus, AiLecture, AiReply, Message } from '../types';
 
 export class ApiError extends Error {
   status: number;
@@ -21,5 +21,8 @@ export const api={
   register:(name:string,email:string,password:string)=>request<{message:string}>('/register','POST',{name,email,password}),
   login:(email:string,password:string)=>request<Session>('/login','POST',{email,password}),
   logout:()=>request<{ok:boolean}>('/logout','POST',{}),
+  aiStatus:()=>request<AiStatus>('/ai/status'),
+  analyzeLecture:(content:string)=>request<AiLecture>('/ai/analyze','POST',{content}),
+  assistant:(question:string,history:Message[])=>request<AiReply>('/ai/chat','POST',{question,history:history.slice(-8).map(m=>({role:m.role,text:m.text.slice(0,1500)}))}),
   save:(state:UserState,revision:number)=>request<Session>('/state','PUT',{state,revision}),
 };

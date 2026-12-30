@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
+import { createAiService, AiError } from './ai.mjs';
 
 const derive = promisify(scrypt);
 const COOKIE = 'unimate_session';
@@ -20,17 +21,17 @@ function amount(v,max=100000000) { return Number.isInteger(v) && v>=0 && v<=max;
 function boolean(v) { return typeof v==='boolean'; }
 function day(v) { return Number.isInteger(v) && v>=0 && v<=6; }
 function iso(v) { return typeof v==='string' && v.length<=40 && !Number.isNaN(Date.parse(v)); }
-function dateOnly(v) { return typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)); }
+function dateOnly(v) { return typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0,10)===v; }
 function isProfile(p) { return p === null || (p && requireText(p.nickname,24) && requireText(p.schoolId,100) && requireText(p.schoolName,70) && optionalText(p.campusArea,80) && requireText(p.department,60) && ['1','2','3','4','5+'].includes(p.grade) && requireText(p.assistantName,20)); }
 function hasScope(v) { return v && id(v.id) && requireText(v.scope,500); }
 function arr(v, max, check) { return Array.isArray(v) && v.length<=max && v.every(check); }
 function uniqueIds(items) { return new Set(items.map(v=>v.id)).size === items.length; }
 function validateState(s) {
   if (!s || typeof s!=='object' || !isProfile(s.profile) || !amount(s.weeklyBudget) || (s.mealTaste!==undefined&&!['any','hearty','spicy','light','noodles','budget'].includes(s.mealTaste))) return false;
-  if (!arr(s.events,1000,e=>hasScope(e)&&day(e.day)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(e.time)&&requireText(e.title,100)&&optionalText(e.detail,500)&&['class','break','personal','assignment'].includes(e.kind)&&Number.isInteger(e.durationMinutes)&&e.durationMinutes>=1&&e.durationMinutes<=1440&&(!e.dueDate||dateOnly(e.dueDate)))) return false;
+  if (!arr(s.events,1000,e=>hasScope(e)&&day(e.day)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(e.time)&&requireText(e.title,100)&&optionalText(e.detail,500)&&['class','break','personal','assignment'].includes(e.kind)&&Number.isInteger(e.durationMinutes)&&e.durationMinutes>=1&&e.durationMinutes<=1440&&(!e.dueDate||dateOnly(e.dueDate))&&(!e.date||(e.kind!=='assignment'&&dateOnly(e.date)&&((new Date(e.date+'T00:00:00Z').getUTCDay()+6)%7===e.day))))) return false;
   if (!arr(s.meals,500,m=>hasScope(m)&&requireText(m.name,100)&&amount(m.price)&&['rice','noodles','other'].includes(m.category)&&['campus','nearby'].includes(m.locationType)&&requireText(m.venue,120)&&optionalText(m.address,200)&&optionalText(m.detail,500))) return false;
   if (!arr(s.expenses,2000,e=>hasScope(e)&&requireText(e.name,100)&&amount(e.amount)&&dateOnly(e.date))) return false;
-  if (!arr(s.notes,300,n=>hasScope(n)&&requireText(n.title,120)&&optionalText(n.subject,100)&&optionalText(n.content,20000)&&iso(n.updatedAt)&&arr(n.cards,200,c=>c&&id(c.id)&&requireText(c.question,500)&&requireText(c.answer,500))&&uniqueIds(n.cards))) return false;
+  if (!arr(s.notes,300,n=>hasScope(n)&&requireText(n.title,120)&&optionalText(n.subject,100)&&optionalText(n.content,20000)&&iso(n.updatedAt)&&(n.summary===undefined||optionalText(n.summary,3000))&&(n.generationSource===undefined||['ai','local'].includes(n.generationSource))&&arr(n.cards,200,c=>c&&id(c.id)&&requireText(c.question,500)&&requireText(c.answer,500)&&(c.evidence===undefined||optionalText(c.evidence,1000)))&&uniqueIds(n.cards))) return false;
   if (!arr(s.favorites,500,id)) return false;
   if (!arr(s.attempts,500,a=>hasScope(a)&&iso(a.finishedAt)&&amount(a.total,500)&&a.total>0&&amount(a.correct,500)&&a.correct<=a.total&&amount(a.points,1000000)&&amount(a.bestStreak,500)&&a.bestStreak<=a.total)) return false;
   return ['events','meals','expenses','notes','attempts'].every(k=>uniqueIds(s[k]));
@@ -52,7 +53,8 @@ function tokenCookie(value,maxAge) { return `${COOKIE}=${value}; Path=/; HttpOnl
 function publicAccount(a) { return {id:a.id,email:a.email,name:a.name}; }
 function record(a) { return { account:publicAccount(a), revision:a.revision, state:JSON.parse(a.state) }; }
 
-export function createApi(dbPath=process.env.UNIMATE_DB_PATH || resolve('data/unimate.sqlite')) {
+export function createApi(dbPath=process.env.UNIMATE_DB_PATH || resolve('data/unimate.sqlite'),options={}) {
+  const ai=options.ai||createAiService({apiKey:process.env.OPENAI_API_KEY,model:process.env.OPENAI_MODEL||'gpt-5.4-mini',disabled:process.env.UNIMATE_AI_DISABLED==='1'});
   mkdirSync(dirname(dbPath),{recursive:true});
   const db=new DatabaseSync(dbPath);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
@@ -101,6 +103,28 @@ export function createApi(dbPath=process.env.UNIMATE_DB_PATH || resolve('data/un
         const account=getAccount(req);return json(res,200,account?record(account):null);
       }
       const account=getAccount(req);if(!account)throw new HttpError(401,'로그인이 필요합니다.');
+      if(method==='GET'&&path==='/ai/status')return json(res,200,ai.status());
+      if(method==='POST'&&path==='/ai/analyze'){
+        const x=await body(req);return json(res,200,await ai.analyze(account.id,x.content));
+      }
+      if(method==='POST'&&path==='/ai/chat'){
+        const x=await body(req),state=JSON.parse(account.state),p=state.profile;
+        const scope=p?JSON.stringify([p.schoolId,p.schoolName.trim(),p.department.trim(),p.grade]):'';
+        const mealScope=p?JSON.stringify([p.schoolId,p.schoolName.trim(),p.campusArea.trim()]):'';
+        const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+        const date=new Date(today+'T00:00:00Z'),day=(date.getUTCDay()+6)%7;
+        const start=new Date(date);start.setUTCDate(date.getUTCDate()-day);const end=new Date(start);end.setUTCDate(start.getUTCDate()+6);
+        const weekStart=start.toISOString().slice(0,10),weekEnd=end.toISOString().slice(0,10);
+        // Never forward account identity, email, session, raw lecture content or meal addresses.
+        // Context comes only from the authenticated account and its active campus/department.
+        const context={today,timezone:'Asia/Seoul',
+          events:state.events.filter(e=>e.scope===scope).slice(0,50).map(({title,day,time,detail,kind,durationMinutes,date,dueDate})=>({title,day,time,detail:detail.slice(0,120),kind,durationMinutes,date,dueDate})),
+          notes:state.notes.filter(n=>n.scope===scope).slice(0,10).map(({title,subject,summary,cards})=>({title,subject,summary:summary?.slice(0,500),cardCount:cards.length})),
+          meals:state.meals.filter(m=>m.scope===mealScope).slice(0,20).map(({name,venue,price,category,locationType})=>({name,venue,price,category,locationType})),
+          mealTaste:state.mealTaste,remainingWeeklyBudget:state.weeklyBudget?Math.max(0,state.weeklyBudget-state.expenses.filter(e=>e.date>=weekStart&&e.date<=weekEnd).reduce((n,e)=>n+e.amount,0)):null,
+        };
+        return json(res,200,await ai.chat(account.id,x.question,x.history??[],context));
+      }
       if(method==='PUT'&&path==='/state'){
         const x=await body(req); if(!Number.isInteger(x.revision)||!validateState(x.state))throw new HttpError(400,'저장 데이터 형식을 확인해 주세요.');
         const result=db.prepare('UPDATE accounts SET state=?,revision=revision+1 WHERE id=? AND revision=?').run(JSON.stringify(x.state),account.id,x.revision);
@@ -109,8 +133,8 @@ export function createApi(dbPath=process.env.UNIMATE_DB_PATH || resolve('data/un
       }
       return json(res,404,{message:'요청한 API가 없습니다.'});
     }catch(error){
-      if(!(error instanceof HttpError))console.error('UNIMATE API error:',error?.message||error);
-      if(!res.headersSent)json(res,error instanceof HttpError?error.status:500,{message:error instanceof HttpError?error.message:'로컬 데이터 처리 중 오류가 발생했습니다.'});
+      if(!(error instanceof HttpError)&&!(error instanceof AiError))console.error('UNIMATE API error:',error?.message||error);
+      if(!res.headersSent)json(res,(error instanceof HttpError||error instanceof AiError)?error.status:500,{message:(error instanceof HttpError||error instanceof AiError)?error.message:'로컬 데이터 처리 중 오류가 발생했습니다.'});
     }
   }
   return {handle,close:()=>db.close()};

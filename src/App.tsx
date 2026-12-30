@@ -54,7 +54,7 @@ export default function App(){
    <div className="route-enter" key={page}>
     {page==='home'&&<Home profile={profile} events={events} notes={notes} meals={meals} attempts={attempts} expenses={expenses} budget={state.weeklyBudget} navigate={navigate}/>}
     {page==='schedule'&&<Schedule profile={profile} events={events} scope={scope} mutate={mutate}/>}
-    {page==='assistant'&&<Assistant profile={profile} events={events} meals={meals} notes={notes} budget={state.weeklyBudget} expenses={expenses} messages={messages} setMessages={setMessages}/>}
+    {page==='assistant'&&<Assistant profile={profile} events={events} meals={meals} notes={notes} budget={state.weeklyBudget} expenses={expenses} messages={messages} setMessages={setMessages} scope={scope} mutate={mutate}/>}
     {page==='notes'&&<Notes profile={profile} notes={notes} attempts={attempts} scope={scope} mutate={mutate}/>}
     {page==='meals'&&<Meals profile={profile} meals={meals} expenses={expenses} scope={mealScope} favorites={state.favorites} budget={state.weeklyBudget} mealTaste={state.mealTaste} mutate={mutate}/>}
     {page==='profile'&&<Profile profile={profile} account={session.account} onSave={applyProfile} logout={logout}/>}

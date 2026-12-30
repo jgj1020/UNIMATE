@@ -24,6 +24,8 @@ export function contextKey(p:CampusProfile){return JSON.stringify([p.schoolId,p.
 export function campusKey(p:CampusProfile){return JSON.stringify([p.schoolId,p.schoolName.trim(),p.campusArea.trim()]);}
 export function todayDay():Weekday{return ((new Date().getDay()+6)%7) as Weekday;}
 export function localDate(d=new Date()){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+export function weekdayOfDate(date:string):Weekday{return ((new Date(date+'T00:00:00Z').getUTCDay()+6)%7) as Weekday;}
+export function isTodayEvent(e:CampusEvent){return e.kind!=='assignment'&&(e.date?e.date===localDate():e.day===todayDay());}
 export function weekRange(d=new Date()){
  const start=new Date(d.getFullYear(),d.getMonth(),d.getDate());start.setDate(start.getDate()-((start.getDay()+6)%7));
  const end=new Date(start);end.setDate(start.getDate()+6);return [localDate(start),localDate(end)] as const;
@@ -32,7 +34,7 @@ export function totalThisWeek(expenses:Expense[]){const [start,end]=weekRange();
 export function timeSort(a:CampusEvent,b:CampusEvent){return a.day-b.day||a.time.localeCompare(b.time);}
 export function answerLocal(question:string,profile:CampusProfile,events:CampusEvent[],meals:Meal[],notes:Note[],budget:number,expenses:Expense[]){
  if(/수업|일정|시간표/.test(question)){
-  const today=events.filter(e=>e.day===todayDay()&&e.kind!=='assignment').sort(timeSort);
+  const today=events.filter(isTodayEvent).sort(timeSort);
   return today.length?`오늘 등록한 일정은 ${today.map(e=>e.time+' '+e.title).join(', ')}입니다.`:'오늘 등록된 일정이 없어요. 일정 화면에서 수업을 추가하면 알려드릴게요.';
  }
  if(/점심|먹|식사|학식|한 끼/.test(question)){

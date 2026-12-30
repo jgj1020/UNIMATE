@@ -250,3 +250,46 @@ test('UNIMATE 로고가 로그인과 앱 헤더에 표시되고 favicon이 로�
  await page.setViewportSize({width:390,height:844});
  await expect(page.locator('.mobile-brand .brand img.brand-icon')).toBeVisible();await noOverflow(page);
 });
+
+test('AI 강의 분석: 요약 및 원문 근거, 퀴즈 및 실제 DB 저장',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await setup(page);
+ await page.route('**/api/ai/status',r=>r.fulfill({json:{configured:true,provider:'OpenAI',model:'test-model'}}));
+ const content='프로세스는 실행 중인 프로그램이다.';
+ await page.route('**/api/ai/analyze',async r=>{
+  expect(r.request().postDataJSON()).toEqual({content});
+  await r.fulfill({json:{title:'프로세스 개념',summary:'실행 중인 프로그램을 프로세스라고 부른다.',source:'ai',cards:[{id:'ai-card-test',question:'프로세스란?',answer:'실행 중인 프로그램',evidence:content}]}});
+ });
+ await go(page,'강의 노트');await expect(page.getByText('OpenAI 분석 · 모델 연결은 요청 시 확인')).toBeVisible();
+ await page.getByLabel('빠른 복습 강의 내용').fill(content);await page.getByRole('button',{name:'퀴즈 만들고 시작'}).click();
+ await expect(page.locator('.quiz-question h1')).toHaveText('프로세스란?');
+ await page.getByLabel('정답 입력').fill('실행 중인 프로그램');await page.getByRole('button',{name:'확인',exact:true}).click();
+ await expect(page.locator('.quiz-feedback')).toContainText('원문 근거: '+content);
+ await page.getByRole('button',{name:'결과 확인'}).click();await page.getByRole('button',{name:'노트로 돌아가기'}).click();
+ await expect(page.locator('.note-list-item')).toContainText('AI 분석');
+ await page.reload();await go(page,'강의 노트');await page.getByRole('button',{name:/프로세스 개념/}).click();
+ await expect(page.getByText('AI 핵심 요약')).toBeVisible();await expect(page.getByRole('dialog').getByText('실행 중인 프로그램을 프로세스라고 부른다.')).toBeVisible();await noOverflow(page);
+});
+
+test('AI 비서: 일정 제안 확인 전 미저장, 확인 후 일회성 일정 저장 및 재접속',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await setup(page);
+ await page.route('**/api/ai/status',r=>r.fulfill({json:{configured:true,provider:'OpenAI',model:'test-model'}}));
+ await page.route('**/api/ai/chat',async r=>{
+  expect(r.request().postDataJSON().question).toContain('동아리');
+  await r.fulfill({json:{answer:'다음 일정을 등록할까요?',source:'ai',event:{title:'동아리 모임',detail:'학생회관',day:1,time:'14:00',kind:'personal',durationMinutes:60,date:'2027-01-05'}}});
+ });
+ await go(page,'AI 비서');await expect(page.getByText(/OpenAI 모델 사용 가능/)).toBeVisible();
+ await page.getByLabel('AI 질문').fill('1월 5일 오후 2시에 동아리 모임 등록해 줘');await page.getByRole('button',{name:'보내기'}).click();
+ await expect(page.getByText('일정 등록 제안')).toBeVisible();
+ let s=await page.evaluate(async()=>await(await fetch('/api/session')).json());expect(s.state.events).toHaveLength(0);
+ await page.getByRole('button',{name:'일정 등록',exact:true}).click();await expect(page.getByText('일정에 저장됨')).toBeVisible();
+ s=await page.evaluate(async()=>await(await fetch('/api/session')).json());expect(s.state.events).toHaveLength(1);expect(s.state.events[0].date).toBe('2027-01-05');
+ await page.reload();await go(page,'일정');await expect(page.getByRole('heading',{name:'날짜 지정 일정'})).toBeVisible();await expect(page.getByText('동아리 모임',{exact:true})).toBeVisible();await noOverflow(page);
+});
+
+test('AI 오류 시 명시적인 로컬 퀴즈·답변으로 복귀',async({page})=>{
+ await setup(page);await page.route('**/api/ai/status',r=>r.fulfill({json:{configured:true,provider:'OpenAI',model:'test-model'}}));
+ await page.route('**/api/ai/analyze',r=>r.fulfill({status:429,json:{message:'AI 요청 한도'}}));await page.route('**/api/ai/chat',r=>r.fulfill({status:503,json:{message:'AI 연결 실패'}}));
+ await go(page,'강의 노트');await page.getByLabel('빠른 복습 강의 내용').fill('프로세스: 실행 중인 프로그램이다.');await page.getByRole('button',{name:'퀴즈 만들고 시작'}).click();
+ await expect(page.getByText(/로컬 방식으로 생성했어요/)).toBeVisible();await expect(page.locator('.quiz-count')).toContainText('1 / 1');
+ await go(page,'AI 비서');await page.getByRole('button',{name:'오늘 수업 알려줘'}).click();await expect(page.getByText(/아래는 로컬 답변/)).toBeVisible();await expect(page.locator('.bubble.assistant').last()).toContainText('로컬 답변');
+});
