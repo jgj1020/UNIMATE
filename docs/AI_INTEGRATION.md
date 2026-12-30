@@ -1,4 +1,20 @@
-# UNIMATE v0.6.0 / AI 연동 기록 (develop)
+# UNIMATE v0.6.1 / AI 연동 기록 (develop)
+
+## 최신 Working Summary — 2026-12-30
+
+OpenAI 직접 호출에서 HTTP 429 / credit_balance_exhausted / insufficient_quota를 확인했고, API 청구 화면에서 남은 크레딧 $0.00을 확인했다. 이에 Gemini 무료 한도를 기본 개발 제공자로 채택했다(기본 모델 gemini-3.5-flash-lite). 결제 연결 여부와 모델별 무료 이용 가능 여부는 각 프로젝트에서 확인해야 한다.
+
+- AI_PROVIDER=gemini (기본), GEMINI_API_KEY, GEMINI_MODEL. OpenAI는 AI_PROVIDER=openai일 때만 사용. 유료 제공자로 자동 전환 금지.
+- Google 무료 이용 조건에 따라 만 18세 이상, 개인정보·기밀 없는 내용만 명시적 동의 이후 전송. Gemini 비서에는 현재 입력과 한국 날짜/시간대만 전송, 저장된 개인 데이터 및 이전 대화 제외. 일괄 저장 노트 복습은 로컬.
+- 키/한도/오류 시 로컬 대체, 구조화 출력과 원문 근거 검증 및 일정 확인 저장 유지.
+- 공식 문서: https://ai.google.dev/gemini-api/docs/pricing / https://ai.google.dev/gemini-api/terms / https://ai.google.dev/gemini-api/docs/structured-output
+- Evidence: 빌드 및 Node 테스트 8/8, AI 관련 Playwright 5/5 통과(외부 요청 모킹). 실제 Gemini 키 및 모델 응답 미검증.
+- Human TODO: AI Studio Free Tier 프로젝트에서 키 발급 → .env 설정 → 비민감 강의 분석 시험 → 요약·퀴즈·일정 품질 검증. 공개 배포 전 연령·입력 정보 관리·개인정보 정책 검토 및 운영 DB/백엔드.
+- AI Compact: develop v0.6.1, main v0.5.1 유지; Gemini 기본 / OpenAI 명시 선택만 / 로컬 fallback, 동의 없는 Gemini 요청 차단. 개인정보 DB 맥락 전송 금지. 실제 API smoke test 미완료.
+
+---
+
+## 이전 이력 — v0.6.0
 
 ## Working Summary
 

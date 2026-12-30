@@ -22,7 +22,7 @@ export const api={
   login:(email:string,password:string)=>request<Session>('/login','POST',{email,password}),
   logout:()=>request<{ok:boolean}>('/logout','POST',{}),
   aiStatus:()=>request<AiStatus>('/ai/status'),
-  analyzeLecture:(content:string)=>request<AiLecture>('/ai/analyze','POST',{content}),
-  assistant:(question:string,history:Message[])=>request<AiReply>('/ai/chat','POST',{question,history:history.slice(-8).map(m=>({role:m.role,text:m.text.slice(0,1500)}))}),
+  analyzeLecture:(content:string,allowNonSensitive=false)=>request<AiLecture>('/ai/analyze','POST',{content,...(allowNonSensitive?{allowNonSensitive:true}:{})}),
+  assistant:(question:string,history:Message[],allowNonSensitive=false)=>request<AiReply>('/ai/chat','POST',{question,history:history.slice(-8).map(m=>({role:m.role,text:m.text.slice(0,1500)})),...(allowNonSensitive?{allowNonSensitive:true}:{})}),
   save:(state:UserState,revision:number)=>request<Session>('/state','PUT',{state,revision}),
 };

@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { createAiService, AiError } from './ai.mjs';
+import { createAiServiceFromEnv, AiError } from './ai.mjs';
 
 const derive = promisify(scrypt);
 const COOKIE = 'unimate_session';
@@ -54,7 +54,7 @@ function publicAccount(a) { return {id:a.id,email:a.email,name:a.name}; }
 function record(a) { return { account:publicAccount(a), revision:a.revision, state:JSON.parse(a.state) }; }
 
 export function createApi(dbPath=process.env.UNIMATE_DB_PATH || resolve('data/unimate.sqlite'),options={}) {
-  const ai=options.ai||createAiService({apiKey:process.env.OPENAI_API_KEY,model:process.env.OPENAI_MODEL||'gpt-5.4-mini',disabled:process.env.UNIMATE_AI_DISABLED==='1'});
+  const ai=options.ai||createAiServiceFromEnv();
   mkdirSync(dirname(dbPath),{recursive:true});
   const db=new DatabaseSync(dbPath);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
@@ -105,13 +105,16 @@ export function createApi(dbPath=process.env.UNIMATE_DB_PATH || resolve('data/un
       const account=getAccount(req);if(!account)throw new HttpError(401,'로그인이 필요합니다.');
       if(method==='GET'&&path==='/ai/status')return json(res,200,ai.status());
       if(method==='POST'&&path==='/ai/analyze'){
-        const x=await body(req);return json(res,200,await ai.analyze(account.id,x.content));
+        const x=await body(req);return json(res,200,await ai.analyze(account.id,x.content,x.allowNonSensitive===true));
       }
       if(method==='POST'&&path==='/ai/chat'){
-        const x=await body(req),state=JSON.parse(account.state),p=state.profile;
+        const x=await body(req);
+        const currentDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+        if(ai.status().provider==='Gemini')return json(res,200,await ai.chat(account.id,x.question,[],{today:currentDate,timezone:'Asia/Seoul'},x.allowNonSensitive===true));
+        const state=JSON.parse(account.state),p=state.profile;
         const scope=p?JSON.stringify([p.schoolId,p.schoolName.trim(),p.department.trim(),p.grade]):'';
         const mealScope=p?JSON.stringify([p.schoolId,p.schoolName.trim(),p.campusArea.trim()]):'';
-        const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+        const today=currentDate;
         const date=new Date(today+'T00:00:00Z'),day=(date.getUTCDay()+6)%7;
         const start=new Date(date);start.setUTCDate(date.getUTCDate()-day);const end=new Date(start);end.setUTCDate(start.getUTCDate()+6);
         const weekStart=start.toISOString().slice(0,10),weekEnd=end.toISOString().slice(0,10);

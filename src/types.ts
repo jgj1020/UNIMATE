@@ -19,10 +19,10 @@ export interface Note {
 }
 export interface QuizAttempt { id: string; scope: string; finishedAt: string; total: number; correct: number; points: number; bestStreak: number }
 export type EventProposal=Omit<CampusEvent,'id'|'scope'>;
-export interface Message { id: string; role: 'assistant' | 'user'; text: string; source?: 'ai'|'local'; event?: EventProposal; eventStatus?: 'saved'|'dismissed' }
-export interface AiStatus { configured:boolean; provider:string; model:string|null }
-export interface AiLecture { title:string; summary:string; cards:StudyCard[]; source:'ai' }
-export interface AiReply { answer:string; event:EventProposal|null; source:'ai' }
+export interface Message { id: string; role: 'assistant' | 'user'; text: string; source?: 'ai'|'local'; provider?:string; event?: EventProposal; eventStatus?: 'saved'|'dismissed' }
+export interface AiStatus { configured:boolean; provider:string; model:string|null; requiresNonSensitiveConsent?:boolean }
+export interface AiLecture { title:string; summary:string; cards:StudyCard[]; source:'ai'; provider?:string }
+export interface AiReply { answer:string; event:EventProposal|null; source:'ai'; provider?:string }
 export type MealTaste='any'|'hearty'|'spicy'|'light'|'noodles'|'budget';
 export interface UserState {
   profile: CampusProfile | null; events: CampusEvent[]; notes: Note[]; meals: Meal[];

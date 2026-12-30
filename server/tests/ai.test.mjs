@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtemp,rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createAiService,validateAiEvent } from '../ai.mjs';
+import { createAiService,createAiServiceFromEnv,validateAiEvent } from '../ai.mjs';
 import { createApi } from '../api.mjs';
 const lecture='프로세스는 실행 중인 프로그램이다. 스레드는 작업 실행 단위이다.';
 const generated={title:'운영체제',summary:'프로세스와 스레드의 개념',cards:[
@@ -82,4 +82,38 @@ test('authenticated HTTP AI routes isolate accounts, omit raw notes and never sa
   assert.equal((await request('/ai/analyze','POST',{content:''},a)).status,400);
   assert.equal((await request('/state','PUT',{revision:before.revision,state:{...before.state,events:[...before.state.events,{...emptyEvent,id:'new',scope:before.state.events[0].scope,dueDate:undefined,date:'2027-02-30'}]}},a)).status,400);
  } finally {await new Promise(r=>app.close(r));api.close();await rm(dir,{recursive:true,force:true});}
+});
+
+const geminiCompleted=v=>Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(v)}]}}]});
+test('Gemini is the default; a legacy OpenAI key never enables paid fallback',async()=>{
+ const env={OPENAI_API_KEY:'old-key'};
+ assert.deepEqual(createAiServiceFromEnv(env).status(),{configured:false,provider:'Gemini',model:null,requiresNonSensitiveConsent:true});
+ assert.equal(createAiServiceFromEnv({...env,AI_PROVIDER:'openai'}).status().provider,'OpenAI');
+ assert.equal(createAiServiceFromEnv({...env,GEMINI_API_KEY:'fake'}).status().model,'gemini-3.5-flash-lite');
+ assert.equal(createAiServiceFromEnv({...env,GEMINI_API_KEY:'fake',UNIMATE_AI_DISABLED:'1'}).status().configured,false);
+});
+test('Gemini consent, JSON schema, grounded cards, and no private context or history',async()=>{
+ const calls=[];
+ const ai=createAiServiceFromEnv({GEMINI_API_KEY:'fake',OPENAI_API_KEY:'old-key'},{fetchImpl:async(url,options)=>{
+  const body=JSON.parse(options.body),input=JSON.parse(body.contents[0].parts[0].text);
+  calls.push({url,options,body,input});return geminiCompleted(input.lecture?generated:{answer:'일반 답변',event:null});
+ }});
+ await assert.rejects(ai.analyze('a',lecture),{status:400});
+ await assert.rejects(ai.chat('a','질문',[],{}),{status:400});assert.equal(calls.length,0);
+ const result=await ai.analyze('a',lecture,true);
+ assert.equal(result.provider,'Gemini');assert.equal(result.cards.length,1);
+ assert.equal(calls[0].url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+ assert.equal(calls[0].options.headers['x-goog-api-key'],'fake');assert.equal(calls[0].options.headers.Authorization,undefined);
+ assert.equal(calls[0].body.generationConfig.responseMimeType,'application/json');
+ assert.equal(calls[0].body.generationConfig.responseJsonSchema.type,'object');
+ assert.deepEqual(calls[0].input,{lecture});
+ const reply=await ai.chat('a','운영체제란?', [{role:'user',text:'PRIVATE_HISTORY'}],{today:'2027-01-05',timezone:'Asia/Seoul',events:['PRIVATE_EVENT'],notes:['PRIVATE_NOTE'],email:'PRIVATE_EMAIL'},true);
+ assert.equal(reply.provider,'Gemini');assert.deepEqual(calls[1].input,{question:'운영체제란?',history:[],context:{today:'2027-01-05',timezone:'Asia/Seoul'}});
+ assert.ok(!JSON.stringify(calls).includes('PRIVATE_'));
+});
+test('Gemini quota, auth, safety and incomplete outputs fail without paid retry',async()=>{
+ for (const [response,status] of [[Response.json({error:{status:'RESOURCE_EXHAUSTED',message:'secret'}},{status:429}),429],[new Response('secret',{status:403}),503],[Response.json({promptFeedback:{blockReason:'SAFETY'}}),422],[Response.json({candidates:[{finishReason:'MAX_TOKENS'}]}),502]]){
+  let count=0;const ai=createAiServiceFromEnv({GEMINI_API_KEY:'fake',OPENAI_API_KEY:'unused'},{fetchImpl:async url=>{assert.match(url,/generativelanguage.googleapis.com/);count++;return response;}});
+  await assert.rejects(ai.analyze('a',lecture,true),e=>e.status===status&&!e.message.includes('secret'));assert.equal(count,1);
+ }
 });
