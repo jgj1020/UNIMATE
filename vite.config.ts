@@ -7,7 +7,7 @@ export default defineConfig(({mode})=>{
   const env={...loadEnv(mode,process.cwd(),['AI_PROVIDER','OPENAI_','GEMINI_']),...process.env};
   const makeApi=()=>createApi(undefined,{ai:createAiServiceFromEnv(env)});
   return {
-    server:{fs:{deny:['.env','.env.*','*.{crt,pem}','**/.git/**','**/*.sqlite*','**/server/**']}},
+    server:{fs:{deny:['.env','.env.*','*.{crt,pem}','**/.git/**','**/*.sqlite*','**/*.db','**/*.db-wal','**/*.db-shm','**/data/**','**/server/**','**/db/**']}},
     plugins:[
       react(),
       {name:'unimate-local-api',

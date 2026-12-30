@@ -26,7 +26,7 @@ function isProfile(p) { return p === null || (p && requireText(p.nickname,24) &&
 function hasScope(v) { return v && id(v.id) && requireText(v.scope,500); }
 function arr(v, max, check) { return Array.isArray(v) && v.length<=max && v.every(check); }
 function uniqueIds(items) { return new Set(items.map(v=>v.id)).size === items.length; }
-function validateState(s) {
+export function validateState(s) {
   if (!s || typeof s!=='object' || !isProfile(s.profile) || !amount(s.weeklyBudget) || (s.mealTaste!==undefined&&!['any','hearty','spicy','light','noodles','budget'].includes(s.mealTaste))) return false;
   if (!arr(s.events,1000,e=>hasScope(e)&&day(e.day)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(e.time)&&requireText(e.title,100)&&optionalText(e.detail,500)&&['class','break','personal','assignment'].includes(e.kind)&&Number.isInteger(e.durationMinutes)&&e.durationMinutes>=1&&e.durationMinutes<=1440&&(!e.dueDate||dateOnly(e.dueDate))&&(!e.date||(e.kind!=='assignment'&&dateOnly(e.date)&&((new Date(e.date+'T00:00:00Z').getUTCDay()+6)%7===e.day))))) return false;
   if (!arr(s.meals,500,m=>hasScope(m)&&requireText(m.name,100)&&amount(m.price)&&['rice','noodles','other'].includes(m.category)&&['campus','nearby'].includes(m.locationType)&&requireText(m.venue,120)&&optionalText(m.address,200)&&optionalText(m.detail,500))) return false;

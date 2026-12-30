@@ -1,59 +1,102 @@
-# UNIMATE PostgreSQL 설계 초안 (v0.6.2)
+# UNIMATE PostgreSQL 데이터 모델 (v0.7.0)
 
 ## Working Summary
 
-현재 SQLite는 인증 계정 및 세션을 별도 테이블에 저장하되, 개인 기능 데이터는 accounts.state JSON 한 개로 관리한다. 동일 계정의 여러 탭이 동시에 수정하면 전체 revision 충돌이 발생한다. v0.6.2는 최신 상태를 읽어 재시도를 돕지만, 서로 다른 레코드 단위 저장에 적합한 운영 DB로 이동해야 한다. 아래는 다음 단계 설계이며 아직 PostgreSQL 연결/마이그레이션은 실행하지 않았다.
+v0.6.2까지 SQLite의 accounts.state JSON으로 저장하던 기능 데이터를 PostgreSQL의 개별 레코드로 정규화했다. **v0.7.0은 실행·검증된 SQL 기반과 서버 전용 데이터 접근 계층이며, 현재 웹 화면과 기존 로컬 API는 계속 SQLite를 사용한다.** 실제 사용자 데이터를 변경하거나 운영 DB를 배포하지 않았다.
 
-## 관계형 모델
+## SQL 구성
 
-| 테이블 | 주요 필드/관계 | 용도 |
+- 엔진: PostgreSQL 17 이상. 설치/이전 절차는 [POSTGRESQL_SETUP.md](POSTGRESQL_SETUP.md).
+- 초기 SQL: `db/migrations/001_initial.sql`; 적용 이력 및 SHA-256 체크섬: `unimate.schema_migrations`.
+- 17개 테이블(기능 및 운영 메타데이터 포함), 3개 집계 뷰, 계정별 RLS 11개 테이블, 인덱스 및 레코드별 revision 트리거.
+- `server/db/repository.mjs`: SQL 파라미터 바인딩과 명시적 테이블/필드 목록을 이용한 데이터 접근 함수.
+- `server/db/import-sqlite.mjs`: 읽기 전용 SQLite → PostgreSQL 전체 트랜잭션 이전 및 원본/복원 데이터 일치 확인.
+- `server/db/backup.mjs`: SQLite 온라인 스냅샷 백업 및 무결성 검사.
+
+| 테이블 | 핵심 관계 | 용도 |
 | --- | --- | --- |
-| users | id UUID PK, email normalized UNIQUE, name, password_hash, created_at, updated_at | 인증. 현재 scrypt 해시 이전 방안 검토 |
-| sessions | token_hash PK, user_id FK, expires_at, created_at | 원본 토큰 미저장, 폐기/만료 |
-| universities | id UUID PK, name, campus_name, region, source_url, verified_at nullable | 공식 데이터와 직접 입력 구분 |
-| departments | id UUID PK, university_id FK, name, verified_at nullable | 학교별 학과 |
-| user_profiles | user_id PK/FK, nickname, current_context_id FK, assistant_name, weekly_budget, meal_taste | 선택 설정 |
-| study_contexts | id UUID PK, user_id FK, university_id FK nullable, department_id FK nullable, grade, legacy_scope, custom_school_name, custom_area, custom_department_name | 학과/학년 전환에 따른 개인 기록 분리 |
-| campus_contexts | id UUID PK, user_id FK, university_id FK nullable, legacy_scope, custom_school_name, custom_area | 식사/지출의 캠퍼스 범위 |
-| events | id UUID PK, user_id FK, study_context_id FK, title, kind, day, start_time, duration_minutes, event_date nullable, due_date nullable, detail, revision | 일정과 과제, 반복/단회 분리 |
-| notes | id UUID PK, user_id FK, study_context_id FK, title, subject, content, summary nullable, generation_source nullable, updated_at, revision | 강의 노트 |
-| study_cards | id UUID PK, note_id FK, user_id FK, question, answer, evidence nullable, position | 복습 카드, 노트 삭제 시 함께 정리 |
-| quiz_attempts | id UUID PK, user_id FK, study_context_id FK, finished_at, total, correct, points, best_streak | 복습 결과 |
-| meals | id UUID PK, user_id FK, campus_context_id FK, name, category, price, venue, address, detail, location_type, revision | 개인 등록 메뉴 (실시간 식당 데이터 아님) |
-| favorites | user_id FK, meal_id FK, composite PK | 찜한 메뉴 |
-| expenses | id UUID PK, user_id FK, campus_context_id FK, name, amount, expense_date | 지출 |
-| ai_request_metrics | id UUID PK, user_id FK, provider, model, operation, status_code, duration_ms, created_at | 원문/답변/API 키 없이 사용량 및 오류 기록 |
+| users | id UUID PK, email UNIQUE, salt/hash, legacy_revision | 인증 계정, 기존 scrypt 해시/ID 보존 |
+| sessions | token_hash PK, user_id FK | 서버 세션, 만료·폐기 |
+| universities | id UUID PK, 출처/확인 시각 | 검증된 공용 학교 목록용 |
+| departments | university_id FK, id UUID PK | 학교별 학과 목록용 |
+| study_contexts | (user_id,id) PK, school/department/grade | 학교·학과·학년별 학습 범위 |
+| campus_contexts | (user_id,id) PK, school/area | 캠퍼스별 식사/지출 범위 |
+| user_profiles | user_id PK, 복합 context FK, revision | 사용자 설정, 현재 학습·캠퍼스 범위, 예산 |
+| events | (user_id,id) PK, study_context FK, revision | 수업·개인 일정·과제 마감 |
+| notes | (user_id,id) PK, study_context FK, revision | 강의 원문, 요약, 생성 출처 |
+| study_cards | (user_id,note_id,id) PK, note FK, position | 질문·정답·근거·순서 |
+| quiz_attempts | (user_id,id) PK, study_context FK | 복습 점수·XP·콤보 |
+| meals | (user_id,id) PK, campus_context FK, revision | 개인이 등록한 메뉴, 가격·장소·주소 |
+| favorites | (user_id,meal_id) PK/FK | 찜한 메뉴 |
+| expenses | (user_id,id) PK, campus_context FK, revision | 식비, 지출 날짜 |
+| ai_request_metrics | (user_id,id) PK | 제공자·모델·상태·지연·토큰 수 (본문/키 없음) |
+| import_runs | id UUID PK, source_digest UNIQUE | 이전 실행 이력·레코드 수 |
+| schema_migrations | name PK, checksum | 실행한 버전 이력 |
 
-식당 장소/메뉴의 공유 테이블과 학교 공식 시간표는 출처, 신뢰도, 승인 및 중복 관리가 정해진 뒤 별도 설계한다. 현재 사용자가 입력한 메뉴·학과 정보는 공용 데이터로 자동 승격하지 않는다.
+### 관계 구조
 
-## 권한과 데이터 무결성
+```mermaid
+erDiagram
+    users ||--o{ sessions : authenticates
+    users ||--o| user_profiles : owns
+    users ||--o{ study_contexts : owns
+    users ||--o{ campus_contexts : owns
+    users ||--o{ ai_request_metrics : owns
+    universities ||--o{ departments : contains
+    universities o|--o{ study_contexts : optional_catalog
+    departments o|--o{ study_contexts : optional_catalog
+    universities o|--o{ campus_contexts : optional_catalog
+    study_contexts o|--o| user_profiles : selected_study
+    campus_contexts o|--o| user_profiles : selected_campus
+    study_contexts ||--o{ notes : groups
+    study_contexts ||--o{ events : groups
+    study_contexts ||--o{ quiz_attempts : groups
+    notes ||--o{ study_cards : contains
+    campus_contexts ||--o{ meals : groups
+    campus_contexts ||--o{ expenses : groups
+    meals ||--o| favorites : bookmarked
+```
 
-- 서버가 세션에서 user_id를 결정한다. 클라이언트가 제출한 user_id를 신뢰하지 않는다.
-- context 및 하위 엔티티에서 (user_id, id) 복합 UNIQUE/FK 또는 동일 소유권의 DB 제약을 적용한다. 다른 계정 참조를 DB에서도 방지한다.
-- notes/study_cards 등의 각 레코드 변경은 독립 트랜잭션과 revision으로 보호한다.
-- 금액은 원 단위 정수, duration 1–1440, 요일 0–6, correct <= total.
-- 단회 일정과 과제 마감일은 date 타입, 시각 time without time zone, 운영 로그 timestamp with time zone; 한국 일정 UI의 날짜 계산은 Asia/Seoul 기준.
-- 사용자 계정 삭제/복구/백업과 데이터 보존 정책 확정 전 운영 삭제 도입 금지.
-- 운영 DB 접근 권한 분리, 준비된 파라미터 쿼리, HTTPS, 세션 만료와 인증 속도 제한, 개인정보·연령·AI 사용 동의 검토.
+계정 및 컨텍스트는 UUID, 기존 UI 기능의 문자열 ID는 손실 없이 유지한다. 모든 개인 기록의 참조는 소유자 ID를 결합한다. 공용 학교/학과 카탈로그는 빈 상태이며 개인 입력이 공용 정보로 자동 승격되지 않는다. 실시간 식당·학식·학교 공식 학사 데이터는 별도 출처 연동이 필요하다.
 
-## 마이그레이션 계획 / DoD
+### 제약 및 집계
 
-1. PostgreSQL 로컬 개발 환경과 전용 DB 계정 준비(무료 로컬). 운영 호스팅 선택은 나중.
-2. 버전 관리되는 SQL migration으로 테이블·인덱스·제약을 생성하고 빈 DB에서 재현.
-3. 기존 SQLite 원본 백업(서버 중단 및 일관된 스냅샷), 읽기 전용 추출.
-4. 각 계정의 JSON을 scope별로 분리하고 원본 ID를 보존. legacy_scope 및 정규화 규칙 검증. 유실/잘못된 UUID/고아 레코드는 격리하고 검토.
-5. 트랜잭션 기반 임포터: dry-run, 계정별 레코드 수·FK·체크섬 비교, 중복 실행 방지. 기존 sessions는 새 세션으로 전환하기 위해 재로그인 요구 예정.
-6. 인증/노트 CRUD/일정/메뉴/예산/퀴즈 API를 NestJS 등 운영 서버로 단계적 변경. 사용자 단위 권한 검증 및 여러 탭 동시 수정 테스트.
-7. 기존 SQLite/React 개발용 API는 새 백엔드의 기능 등가·데이터 검증 및 롤백 경로 확인 후에만 교체.
+- 중복 이메일, 타 계정 컨텍스트·노트·식사 참조, 음수 금액, 날짜와 요일 불일치, 잘못된 복습 점수는 DB가 거부한다.
+- 일정 날짜/마감일은 date, 수업 시각은 time, 학습 및 운영 시각은 timestamptz. 요일은 월=0~일=6, 금액은 원 단위 정수.
+- notes와 study_cards는 하나의 트랜잭션에서 저장한다. 노트 삭제 시 카드를, 메뉴 삭제 시 찜을 함께 삭제한다.
+- 개별 레코드 revision으로 오래된 저장/삭제를 거부한다. 서로 다른 레코드 수정은 서로 충돌하지 않는다.
+- `note_card_counts`: 노트별 카드 수. `quiz_progress`: 학습 범위별 누적 복습 횟수·정답·XP·최고 콤보. `weekly_expenses`: 월요일 기준 계정별 주간 지출, 예산 0은 미설정으로 취급한다.
+
+## 권한 및 운영 경계
+
+- DB 마이그레이션·백업/이전은 신뢰할 수 있는 관리 환경에서만 실행한다. 관리자 URL을 웹 API 연결에 재사용하지 않는다.
+- `unimate_app`은 기능별 데이터만, `unimate_auth`는 인증 계정 및 세션만 접근하는 NOLOGIN 그룹 역할이다. 실제 운영 로그인 역할과 패스워드·TLS·연결 제한은 별도 준비한다. 역할 생성은 관리자 전용 명령.
+- 서버가 세션 인증 후 account id를 결정하고 `withUserTransaction`에서 transaction-local GUC `unimate.user_id`를 설정한다. RLS는 해당 소유자만 허용하며 미설정은 접근 거부된다. 같은 커넥션을 재사용해도 트랜잭션 종료 시 범위가 초기화된다.
+- GUC는 신뢰된 서버가 결정하는 맥락이지 별도의 사용자 인증 수단이 아니다. 브라우저에게 DB 자격 증명 또는 임의 쿼리 권한을 제공해서는 안 된다. 슈퍼유저/BYPASSRLS 역할은 RLS를 우회하므로 웹 서비스 역할에 부여하지 않는다. 기존 역할 권한이 있는 공용 클러스터 대신 UNIMATE 전용 DB/역할 사용을 권장한다.
+- 실 운영 보안 테스트·TLS·인증 속도 제한·이메일 검증·계정 삭제 및 복구 정책·백업 일정 등은 공개 배포 전 별도 완료한다.
+
+## Evidence / 검증 범위
+
+실제 PostgreSQL 17.12(임시 전용 테스트 서버)와 Node 24.24.0에서 `npm run test:db` 실행. 17개 세부 케이스 통과(상위 테스트 포함 Node 결과 18/18). 관리 연결에서 SET LOCAL ROLE로 앱/인증 그룹의 제한 권한을 확인했다.
+
+1. 초기 SQL 적용·재실행·체크섬 변경 감지·실패 SQL 롤백.
+2. WAL을 포함한 SQLite 백업, 중복 백업 방지, 잘못된 레코드·후속 계정 실패 시 전체 롤백.
+3. dry-run 후 대상 0건, 실제 이전 후 원본과 전체 필드·ID·해시/솔트·순서 일치, 세션 미이전 및 중복 실행 거부.
+4. RLS·타 계정 FK·권한 분리·트랜잭션 컨텍스트 초기화.
+5. 설정·일정·노트/복습 카드·메뉴/찜/지출 CRUD, 동시 revision 충돌 제어, 집계·세션 만료·AI 메타데이터.
+   
+실제 사용자 SQLite 파일, 운영 계정/네트워크, Docker 자체는 미검증. 테스트에서 외부 AI를 호출하지 않는다.
 
 ## Human TODO
 
-- [ ] PostgreSQL 실행 환경 선택(로컬 설치 또는 Docker)
-- [ ] 초기 SQL migration 작성/실행 및 계정 격리 테스트
-- [ ] 내보내기/가져오기 dry-run 및 백업 복구 검증
-- [ ] NestJS API 엔드포인트와 인증 설계
-- [ ] 공개 서비스의 데이터 보호 및 무료 리소스 한도 결정
+- [x] 정규화 SQL 마이그레이션 및 DB 제약
+- [x] 관계형 저장 쿼리 및 RLS / 역할 분리 기반
+- [x] SQLite 백업/이전·dry-run·원본 비교·재실행 차단 및 임시 DB 검수
+- [ ] 개발 PC에 PostgreSQL 설치와 초기화 (원본 SQLite 유지)
+- [ ] 별도 운영 백엔드에 인증/CRUD 연결; 학교 미설정에서 처음 설정으로 이동, API 기능 등가 및 사용자 데이터 이전 검수
+- [ ] 운영 로그인 역할, 전체 보안·개인정보·복구 및 공개 배포 준비
+- [ ] 공식 학교/학식 연동, PDF/PPT, 학습·식사 AI 확장, PWA/모바일 앱
 
 ## AI Compact
 
-설계만 완료. 기존 SQLite 데이터는 수정하지 않음. 이전 데이터 scope 문자열을 관계형 context로 분리하되 원본 내용/ID 보존. 권한은 서버 및 DB 소유권 제약으로 강제. 실제 PostgreSQL 마이그레이션은 다음 단계.
+v0.7.0: SQL 기반·repository·backup/import·테스트 실제 DB 검증 완료. SQLite 웹 API는 변경하지 않음. PostgreSQL 운영 연결 및 사용자 데이터 이전은 미진행. 마이그레이션 체크섬 관리/관리자 권한 분리. 다음 작업: DB 연결 백엔드, 단계별 API 교체 및 기능 등가·보안 테스트.

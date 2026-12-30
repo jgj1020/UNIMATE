@@ -1,0 +1,19 @@
+# Optional local development database. Never expose this port publicly or use this configuration in production.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: unimate
+      POSTGRES_USER: unimate_admin
+      POSTGRES_PASSWORD: ${UNIMATE_POSTGRES_PASSWORD:?Set a local password in your .env}
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - unimate_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unimate_admin -d unimate"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  unimate_postgres:

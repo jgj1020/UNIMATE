@@ -14,5 +14,7 @@ test('로컬 API: 인증 없는 접근 차단, 데이터 검증, 가입/로그�
   expect((await request.put('/api/state',{data:{revision:current.revision,state:{...current.state,weeklyBudget:30000}}})).status()).toBe(200);
   expect((await request.put('/api/state',{data:{revision:current.revision,state:current.state}})).status()).toBe(409);
   expect((await request.get('/server/api.mjs')).status()).toBe(403);
+  expect((await request.get('/server/db/repository.mjs')).status()).toBe(403);
+  expect((await request.get('/db/migrations/001_initial.sql')).status()).toBe(403);
   await request.post('/api/logout',{data:{}});expect(await (await request.get('/api/session')).json()).toBeNull();
 });

@@ -6,7 +6,7 @@
 
 **대학생활, 조금 더 가볍게.** 강의 노트와 복습, 시간표, 오늘의 식사, 식비를 한 곳에서 관리하는 대학생 맞춤형 웹 앱입니다.
 
-> 현재 버전: **v0.6.2** · develop 브랜치 / 로컬 개발 단계 (main은 v0.5.1 유지)
+> 현재 버전: **v0.7.0** · develop 브랜치 / 로컬 개발 단계 (main은 v0.5.1 유지)
 
 ## 주요 기능
 
@@ -24,7 +24,7 @@
 
 - **Frontend:** React, TypeScript, Vite, Lucide
 - **Local API:** Node.js, Gemini API (기본), 선택적 OpenAI Responses API
-- **Storage:** SQLite
+- **Storage:** SQLite (기존 웹), PostgreSQL 17+ (SQL 기반·이전 도구 및 통합 검증 완료, 웹 API 연결 예정)
 - **Validation:** TypeScript build, Playwright browser and API tests
 - **디자인:** 오렌지·다크 테마, UNIMATE의 U·성장의 별·연결의 궤도를 표현한 자체 로고
 
@@ -54,6 +54,10 @@ npm run preview
 ```
 
 프리뷰에도 로컬 API가 포함됩니다. dist 폴더만 정적 호스팅하면 회원가입·로그인·저장이 동작하지 않습니다.
+
+## PostgreSQL 개발 기반 (선택)
+
+17개 테이블, 3개 집계 뷰, 계정별 접근 제약, 레코드별 수정 충돌 제어와 백업/이전 도구를 추가했습니다. 현재 웹은 SQLite로 그대로 이용할 수 있으며 SQL 초기화 및 기존 데이터 이전은 별도입니다. [DB 설계 및 검증](docs/DATABASE_DESIGN.md) · [Windows 무료 로컬 PostgreSQL 설정과 안전한 이전](docs/POSTGRESQL_SETUP.md).
 
 ## 실제 AI 설정 (선택)
 
@@ -86,7 +90,7 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 
 ## 다음 단계 DB 설계
 
-[PostgreSQL 관계형 모델 및 안전한 데이터 이전 계획](docs/DATABASE_DESIGN.md)을 정리했습니다. 아직 PostgreSQL 또는 NestJS 운영 백엔드를 연결하지 않았으며 기존 SQLite 데이터는 유지합니다.
+[PostgreSQL 관계형 모델과 안전한 데이터 이전 도구](docs/DATABASE_DESIGN.md)를 실제 PostgreSQL에서 검증했습니다. 운영 웹 API(NestJS 등)는 아직 연결하지 않았으며 기존 SQLite 데이터는 유지합니다.
 
 ## 기존 개발 데이터 유지
 
@@ -142,6 +146,8 @@ src/
 server/api.mjs            # Node SQLite API: 인증, 세션, 입력 검증, 저장, AI 요청 라우팅
 server/ai.mjs             # Gemini/OpenAI 요청, 출력 검증, 요청 제한
 server/tests/             # 네트워크 호출 없이 AI 서버 검증
+server/db/                # PostgreSQL 연결·쿼리·마이그레이션·이전/백업
+db/                       # SQL 스키마·역할·개발 환경·실제 DB 통합 테스트
 tests/                    # 브라우저·API 검수
 vite.config.ts            # 로컬 API 연결
 ```
@@ -159,13 +165,17 @@ npm run test:ai
 
 검수 항목: 가입→로그인, 학교 설정 건너뛰기, 빠른 복습과 기존 노트 자동 카드 생성/저장, 계정 분리, 학교 전환, 네이버 지도 검색 URL·새 탭 동작, 로그인 탄성 모션 및 reduced-motion, 메뉴 추천 및 취향 저장, 실제 지출, 복습 결과/오답 재도전, 320~1440px 화면, reduced-motion, 인증·저장 충돌 검사. 검증 결과는 CHANGELOG.md를 참고하세요.
 
+PostgreSQL 통합 테스트는 별도 빈 테스트 DB를 지정한 후 `npm run test:db`로 실행합니다. [테스트 DB 준비](docs/POSTGRESQL_SETUP.md#2-전용-테스트-데이터베이스).
+
 ## 다음 개발 단계
 
 - [x] 실제 AI 모델 연결 코드 (강의 텍스트 분석·질의응답·일정 초안)
 - [ ] 유효 키로 실제 AI 요청 및 품질 검증
 - [ ] PDF/PPT 분석, 의미 기반 채점 및 장기 학습 기록
 - [ ] 공식 학교·학식 데이터 연동
-- [ ] 배포용 인증 및 운영 DB, HTTPS·보안 점검
+- [x] PostgreSQL 초기 SQL·저장 쿼리·검증된 기존 데이터 이전 기반
+- [ ] PostgreSQL 웹 API 연결 및 실제 데이터 이전 검수
+- [ ] 배포용 인증, HTTPS·보안 점검
 - [ ] 모바일 앱 전환 및 실기기 검수
 
 라이선스는 아직 지정하지 않았습니다.
